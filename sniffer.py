@@ -1,5 +1,5 @@
 from scapy.all import Ether, IP, TCP, UDP, ICMP, sniff
-
+from scapy.all import *
 
 def analizar_paquete(paquete):
     # Filtramos para procesar solo paquetes que contengan capa Ethernet e IP
@@ -50,6 +50,9 @@ def analizar_paquete(paquete):
 
 
 def iniciar_captura():
+
+    print(conf.ifaces)
+
     print("Iniciando captura de paquetes... Presiona Ctrl+C para detener.\n")
     try:
         # sniff() escucha en la interfaz de red por defecto.
