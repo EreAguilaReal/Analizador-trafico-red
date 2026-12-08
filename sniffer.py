@@ -1,6 +1,23 @@
 from scapy.all import Ether, IP, TCP, UDP, ICMP, sniff
 from scapy.all import *
 
+t = AsyncSniffer()
+
+def Get_Interfaz():
+
+    print(get_if_list())
+
+    print(conf.ifaces)
+
+    intefaces = []
+
+    for ifac_name, iface_obj in conf.ifaces.items():
+        print(iface_obj.name)
+        intefaces.append(iface_obj.name)
+
+    return intefaces
+
+
 def analizar_paquete(paquete):
     # Filtramos para procesar solo paquetes que contengan capa Ethernet e IP
     if paquete.haslayer(Ether) and paquete.haslayer(IP):
@@ -49,15 +66,27 @@ def analizar_paquete(paquete):
         print("=" * 65 + "\n")
 
 
-def iniciar_captura():
+def iniciar_captura(Nombre_interfaz, filtro, valor):
 
-    print(conf.ifaces)
+    global n
+    global t
 
+    n = valor
+    #print(conf.ifaces)
+    
     print("Iniciando captura de paquetes... Presiona Ctrl+C para detener.\n")
     try:
+        
         # sniff() escucha en la interfaz de red por defecto.
         # store=0 evita que los paquetes se acumulen en la memoria RAM.
-        sniff(prn=analizar_paquete, store=0)
+        #sniff( iface=Nombre_interfaz, prn=analizar_paquete, store=0, filter = filtro)
+        
+        if n != 0:
+
+            t = AsyncSniffer( iface=Nombre_interfaz, prn=analizar_paquete, store=0, filter = filtro)
+            t.start()
+
+
     except PermissionError:
         print(
             "Error: Necesitas ejecutar este script como Administrador o con sudo."
@@ -65,6 +94,17 @@ def iniciar_captura():
     except KeyboardInterrupt:
         print("\nCaptura detenida por el usuario.")
 
+def detener_captura():
+
+    global n
+    global t
+
+    if n != 0 and t.running == True :
+        n=0
+        t.stop()
+        print("fin")
+
+n = 0
 
 if __name__ == "__main__":
     iniciar_captura()
