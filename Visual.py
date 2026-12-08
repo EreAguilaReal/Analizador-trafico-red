@@ -6,6 +6,14 @@ import sniffer
 
 def Captura():
     sniffer.iniciar_captura(Interfaces.get(), input.get(), 1)
+    button.configure(state='disabled')
+    button2.configure(state='enabled')
+
+def Parar_C():
+    sniffer.detener_captura()
+    button2.configure(state='disabled')
+    
+    button.configure(state='enabled')
 
 padSize = 20
 
@@ -32,7 +40,6 @@ label2 = Label(text="Filtro de busqueda",font=("Arial",14))
 label2.grid(column=1,row=2, padx=(10,10))
 
 input = Entry(width=60)
-input.insert(END,string="Filtro")
 input.setvar(value="")
 input.grid(column=2,
            row=3,
@@ -45,8 +52,9 @@ button.grid(
     row=5)
 
 #-boton de detener captura
-button2 = Button(text="Detener Captura", command=sniffer.detener_captura)
+button2 = Button(text="Detener Captura", command=Parar_C)
 button2.grid(column=3,row=5)
+button2.configure(state='disabled')
 
 #-Espacio de impresion de los paquetes
 Cuadro = scrolledtext.ScrolledText(

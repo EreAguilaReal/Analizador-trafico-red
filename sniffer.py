@@ -81,7 +81,7 @@ def iniciar_captura(Nombre_interfaz, filtro, valor):
         # store=0 evita que los paquetes se acumulen en la memoria RAM.
         #sniff( iface=Nombre_interfaz, prn=analizar_paquete, store=0, filter = filtro)
         
-        if n != 0:
+        if n != 0 and Nombre_interfaz != "":
 
             t = AsyncSniffer( iface=Nombre_interfaz, prn=analizar_paquete, store=0, filter = filtro)
             t.start()
