@@ -1,9 +1,10 @@
+import queue
 import tkinter as tk
 from tkinter import scrolledtext, ttk, filedialog, messagebox
-from scapy.all import conf
-import queue
 
-from captura import Capturador, listar_interfaces
+from scapy.all import conf
+
+from captura import Capturador, listar_interfaces, ErrorCaptura, detectar_info
 
 PUERTOS_APP = {
     20: "FTP-Data",
@@ -24,10 +25,12 @@ atajos_filtro = [
     ("ICMP", "icmp"),
     ("DNS (53)", "udp port 53"),
     ("HTTP (80)", "tcp port 80"),
+    ("HTTPS (443)", "tcp port 443"),
 ]
 
 cap = Capturador()
 _after_id = None
+
 
 def obtener_mapa_interfaces():
     mapa = {}
@@ -44,21 +47,21 @@ def obtener_mapa_interfaces():
             mapa[str(iface)] = iface
     return mapa
 
+
 def formatear_fila(f):
-    origen = (
-        f"{f['ip_origen']}:{f['puerto_origen']}"
-        if f["puerto_origen"]
-        else (f["ip_origen"] or f["mac_origen"])
-    )
-    destino = (
-        f"{f['ip_destino']}:{f['puerto_destino']}"
-        if f["puerto_destino"]
-        else (f["ip_destino"] or f["mac_destino"])
-    )
+    def extremo(ip, puerto, mac):
+        if puerto:
+            return f"[{ip}]:{puerto}" if ":" in ip else f"{ip}:{puerto}"
+        return ip or mac
+
+    origen = extremo(f["ip_origen"], f["puerto_origen"], f["mac_origen"])
+    destino = extremo(f["ip_destino"], f["puerto_destino"], f["mac_destino"])
+    info = f" | {f['info']}" if f.get("info") else ""
     return (
         f"#{f['numero']} [{f['tiempo']}] {f['protocolo']} | "
-        f"{origen} -> {destino} ({f['longitud']} B)\n"
+        f"{origen} -> {destino} ({f['longitud']} B){info}\n"
     )
+
 
 def determinar_tag(f):
     ip_dst = (f.get("ip_destino") or "").strip()
@@ -78,6 +81,15 @@ def determinar_tag(f):
         return "tag_udp"
     return "tag_normal"
 
+
+def actualizar_estado(capturando):
+    if capturando:
+        Estado.configure(text="Estado: CAPTURANDO", fg="#15803D")
+    else:
+        Estado.configure(text="Estado: Detenido", fg="#B91C1C")
+    Contador.configure(text=f"Paquetes capturados: {cap.total}")
+
+
 def leer_cola():
     global _after_id
     lineas = []
@@ -95,8 +107,11 @@ def leer_cola():
         Cuadro.see(tk.END)
         Cuadro.configure(state="disabled")
 
+    Contador.configure(text=f"Paquetes capturados: {cap.total}")
+
     if cap._sniffer and cap._sniffer.running:
         _after_id = window.after(100, leer_cola)
+
 
 def detectar_aplicacion(paquete):
     puerto = None
@@ -113,6 +128,7 @@ def detectar_aplicacion(paquete):
         return "Datos / Payload sin puerto estándar"
     return "No identificada / Solo transporte o control"
 
+
 def inspeccionar_paquete(numero, paquete):
     lineas = [f"=== PAQUETE #{numero} ===\n"]
 
@@ -124,7 +140,7 @@ def inspeccionar_paquete(numero, paquete):
         lineas.append(f"  MAC Destino     : {eth.dst}")
         lineas.append(f"  EtherType       : {hex(eth.type)}")
 
- # Capa 3: Red
+    # Capa 3: Red
     lineas.append("\n[Capa 3 - Red]")
     if paquete.haslayer("IP"):
         ip = paquete["IP"]
@@ -175,6 +191,7 @@ def inspeccionar_paquete(numero, paquete):
     # Capa 5-7: Aplicación y Payload
     lineas.append("\n[Capa 5-7 - Aplicación y Payload]")
     lineas.append(f"  Servicio / App  : {detectar_aplicacion(paquete)}")
+    lineas.append(f"  Información     : {detectar_info(paquete)}")
     if paquete.haslayer("Raw"):
         carga = bytes(paquete["Raw"].load)
         texto_legible = "".join(chr(b) if 32 <= b < 127 else "." for b in carga[:120])
@@ -185,10 +202,22 @@ def inspeccionar_paquete(numero, paquete):
 
     return "\n".join(lineas)
 
+
+def hexdump(datos):
+    lineas = []
+    for i in range(0, len(datos), 16):
+        trozo = datos[i:i + 16]
+        hexa = " ".join(f"{b:02x}" for b in trozo)
+        ascii_ = "".join(chr(b) if 32 <= b < 127 else "." for b in trozo)
+        lineas.append(f"{i:04x}  {hexa:<47}  {ascii_}")
+    return "\n".join(lineas)
+
+
 def aplicar_filtro(expresion):
     entrada_filtro.delete(0, tk.END)
     if expresion:
         entrada_filtro.insert(0, expresion)
+
 
 def al_doble_click_paquete(event):
     indice_linea = Cuadro.index(f"@{event.x},{event.y} linestart")
@@ -213,7 +242,14 @@ def al_doble_click_paquete(event):
     Detalle.insert(tk.END, detalle_texto)
     Detalle.configure(state="disabled")
 
-#Funciones de botones
+    Payload.configure(state="normal")
+    Payload.delete("1.0", tk.END)
+    if paquete is not None:
+        Payload.insert(tk.END, hexdump(bytes(paquete)))
+    Payload.configure(state="disabled")
+
+
+# Funciones de botones
 def Guardar_Pcap():
     ruta = filedialog.asksaveasfilename(
         title="Guardar captura como PCAP",
@@ -231,6 +267,7 @@ def Guardar_Pcap():
             "No hay un archivo temporal de captura disponible para guardar.",
         )
 
+
 def Captura():
     global _after_id
     seleccion = Interfaces.get().strip()
@@ -247,10 +284,21 @@ def Captura():
     Detalle.delete("1.0", tk.END)
     Detalle.configure(state="disabled")
 
-    cap.iniciar(interfaz, filtro)
+    Payload.configure(state="normal")
+    Payload.delete("1.0", tk.END)
+    Payload.configure(state="disabled")
+
+    try:
+        cap.iniciar(interfaz, filtro)
+    except ErrorCaptura as e:
+        messagebox.showerror("Error de captura", str(e))
+        return
+
     button.configure(state="disabled")
     button2.configure(state="normal")
+    actualizar_estado(True)
     _after_id = window.after(100, leer_cola)
+
 
 def Parar_C():
     global _after_id
@@ -261,18 +309,17 @@ def Parar_C():
     leer_cola()
     button2.configure(state="disabled")
     button.configure(state="normal")
+    actualizar_estado(False)
 
-padSize = 20
 
-# Ventana principal
+# ---------------------------------------------------------------- Ventana principal
 window = tk.Tk()
 window.title("Proyecto 3 - Analizador de trafico de Red")
-window.minsize(width=720, height=620)
+window.minsize(width=720, height=700)
 
 mapa_interfaces = obtener_mapa_interfaces()
 
-#Elemenetos visuales
-# 1. Interfaz de Red
+# 1. Interfaz de red
 tk.Label(window, text="Interfaz de Red", font=("Arial", 12)).grid(
     column=0, row=0, padx=10, pady=(12, 4), sticky="w"
 )
@@ -283,7 +330,7 @@ Interfaces.configure(values=list(mapa_interfaces.keys()))
 if mapa_interfaces:
     Interfaces.current(0)
 
-# 2. Filtro de búsqueda 
+# 2. Filtro BPF
 tk.Label(window, text="Filtro de busqueda", font=("Arial", 12)).grid(
     column=0, row=1, padx=10, pady=4, sticky="w"
 )
@@ -305,7 +352,7 @@ for texto_btn, exp_bpf in atajos_filtro:
         pady=1,
     ).pack(side="left", padx=(0, 6))
 
-# 3. Botones de control
+# 4. Botones de control
 button = tk.Button(window, text="Iniciar Captura", command=Captura)
 button.grid(column=1, row=3, padx=6, pady=10, sticky="e")
 
@@ -315,7 +362,7 @@ button2.grid(column=2, row=3, padx=6, pady=10, sticky="w")
 button3 = tk.Button(window, text="Guardar PCAP", command=Guardar_Pcap)
 button3.grid(column=0, row=3, padx=6, pady=10, sticky="w")
 
-# 5. Área de visualización de paquetes 
+# 5. Lista de paquetes
 Cuadro = scrolledtext.ScrolledText(window, bg="white", relief=tk.GROOVE, height=14)
 Cuadro.grid(column=0, row=4, columnspan=3, padx=10, pady=(4, 8), sticky="nsew")
 Cuadro.tag_configure("tag_tcp", foreground="#0B5ED7")
@@ -327,13 +374,32 @@ Cuadro.tag_configure("tag_normal", foreground="#111111")
 Cuadro.configure(state="disabled")
 Cuadro.bind("<Double-Button-1>", al_doble_click_paquete)
 
-# 6. Área de visualización de paquetes
+# 6. Detalle del paquete (doble clic en la lista)
 Detalle = scrolledtext.ScrolledText(window, bg="white", relief=tk.GROOVE, height=2)
 Detalle.grid(column=0, row=5, columnspan=3, padx=10, pady=(4, 12), sticky="nsew")
 Detalle.configure(state="disabled")
 
+# 7. Panel de payload (hex + ASCII)
+tk.Label(window, text="Payload (hex y ASCII)", font=("Arial", 10)).grid(
+    column=0, row=6, columnspan=3, padx=10, sticky="w"
+)
+Payload = scrolledtext.ScrolledText(
+    window, bg="white", relief=tk.GROOVE, height=8, font=("Consolas", 9)
+)
+Payload.grid(column=0, row=7, columnspan=3, padx=10, pady=(0, 8), sticky="nsew")
+Payload.configure(state="disabled")
+
+# 8. Indicador de estado y contador de paquetes
+barra_estado = tk.Frame(window)
+barra_estado.grid(column=0, row=8, columnspan=3, padx=10, pady=(0, 10), sticky="ew")
+Estado = tk.Label(barra_estado, text="Estado: Detenido", fg="#B91C1C", font=("Arial", 10, "bold"))
+Estado.pack(side="left")
+Contador = tk.Label(barra_estado, text="Paquetes capturados: 0", font=("Arial", 10))
+Contador.pack(side="right")
+
 window.columnconfigure(1, weight=1)
-window.rowconfigure(3, weight=4)
-window.rowconfigure(5, weight=0)
+window.rowconfigure(4, weight=3)
+window.rowconfigure(5, weight=1)
+window.rowconfigure(7, weight=2)
 
 window.mainloop()
