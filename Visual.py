@@ -49,16 +49,17 @@ def obtener_mapa_interfaces():
 
 
 def formatear_fila(f):
-    def extremo(ip, puerto, mac):
+    def extremo(ip, puerto):
         if puerto:
             return f"[{ip}]:{puerto}" if ":" in ip else f"{ip}:{puerto}"
-        return ip or mac
+        return ip
 
-    origen = extremo(f["ip_origen"], f["puerto_origen"], f["mac_origen"])
-    destino = extremo(f["ip_destino"], f["puerto_destino"], f["mac_destino"])
+    origen = extremo(f["ip_origen"], f["puerto_origen"])
+    destino = extremo(f["ip_destino"], f["puerto_destino"])
     info = f" | {f['info']}" if f.get("info") else ""
     return (
         f"#{f['numero']} [{f['tiempo']}] {f['protocolo']} | "
+        f"{f['mac_origen']} -> {f['mac_destino']} | "
         f"{origen} -> {destino} ({f['longitud']} B){info}\n"
     )
 
