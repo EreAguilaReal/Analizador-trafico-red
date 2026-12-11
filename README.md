@@ -1,4 +1,4 @@
-# Analizador de tráfico de red (Network Sniffer)
+# Analizador de tráfico de red (Equipo 3)
 
 **Proyecto 3 de Redes de Computadoras**
 Instituto Politécnico Nacional, Escuela Superior de Cómputo
